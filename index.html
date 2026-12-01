@@ -244,22 +244,26 @@ const PROXY=/^https?:$/.test(location.protocol)&&/^(localhost|127\.0\.0\.1)$/.te
 let lastErr='';
 // 경로: PC 도우미(있으면) → 직접 → 공개 중계 서버들. 성공한 경로를 기억해 다음부터 먼저 씀
 const VIA=PROXY?[u=>PROXY+encodeURIComponent(u)]:[
-  u=>u,
   u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),
   u=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u),
   u=>'https://corsproxy.io/?url='+encodeURIComponent(u)];
 let goodVia=-1;
-async function tfetch1(full){const c=new AbortController();const t=setTimeout(()=>c.abort(),9000);
-  try{const r=await fetch(full,{signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.text()}
+async function tfetch1(full,ms,outer){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);
+  if(outer)outer.addEventListener('abort',()=>c.abort());
+  try{const r=await fetch(full,{signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);const txt=await r.text();if(!txt||txt.length<20)throw new Error('빈 응답');return txt}
   finally{clearTimeout(t)}}
-async function tfetch(url){
-  const order=goodVia<0?VIA.map((_,i)=>i):[goodVia,...VIA.map((_,i)=>i).filter(i=>i!==goodVia)];
-  for(const i of order){
-    try{const txt=await tfetch1(VIA[i](url));if(!txt||txt.length<20)throw new Error('빈 응답');goodVia=i;return txt}
-    catch(e){lastErr=new URL(url).hostname+' '+(e.name==='AbortError'?'시간 초과':e.message||'차단됨')}
-  }
-  throw new Error(lastErr);
-}
+// 동시에 3개까지만 요청 (무료 중계 서버 속도 제한 회피)
+let running=0;const waiting=[];
+async function slot(fn){if(running>=3)await new Promise(r=>waiting.push(r));running++;try{return await fn()}finally{running--;waiting.length&&waiting.shift()()}}
+function tfetch(url){return slot(async()=>{
+  const host=new URL(url).hostname;
+  if(goodVia>=0){try{return await tfetch1(VIA[goodVia](url),6000)}catch(e){lastErr=host+' '+(e.name==='AbortError'?'시간 초과':e.message)}}
+  const ctl=new AbortController();
+  try{                                       // 나머지 경로를 동시에 시도해 가장 먼저 온 응답 사용
+    const res=await Promise.any(VIA.map((v,i)=>i===goodVia?Promise.reject():tfetch1(v(url),8000,ctl.signal).then(t=>[i,t])));
+    ctl.abort();goodVia=res[0];return res[1];
+  }catch(e){lastErr=host+' 중계 서버 응답 없음';throw new Error(lastErr)}
+})}
 function yahooSym(code){
   return{KOSPI:'^KS11',KOSDAQ:'^KQ11',KPI200:'^KS200'}[code]||code+(KR_MKT[code]==='Q'?'.KQ':'.KS');
 }
@@ -277,9 +281,19 @@ const HIST_SRC=[
     const x=await tfetch('https://api.finance.naver.com/siseJson.naver?symbol='+code+'&requestType=1&startTime='+ymd(s)+'&endTime='+ymd(e)+'&timeframe=day');
     return[...x.matchAll(/\["(\d{8})",\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)/g)].map(m=>({t:m[1],o:+m[2],h:+m[3],l:+m[4],c:+m[5]}))}
 ];
-async function krHistory(code,days){
-  const k=code+':'+days,c=histCache[k];
-  if(c&&Date.now()-c.at<300000)return c.rows;
+const HKEY='stockMonitor.hist.';
+function histLoad(k){try{const v=JSON.parse(localStorage.getItem(HKEY+k));return v&&v.rows?v:null}catch(e){return null}}
+function histSave(k,v){try{localStorage.setItem(HKEY+k,JSON.stringify(v))}catch(e){
+  try{Object.keys(localStorage).filter(x=>x.startsWith(HKEY)).forEach(x=>localStorage.removeItem(x));localStorage.setItem(HKEY+k,JSON.stringify(v))}catch(_){}}}
+const inflight={};
+async function krHistory(code,days,fresh){
+  const k=code+':'+days;
+  let c=histCache[k]||(histCache[k]=histLoad(k));
+  if(c&&(Date.now()-c.at<600000||!fresh))return c.rows;   // 10분 안이거나, 저장본이 있으면 먼저 그것으로
+  if(inflight[k])return inflight[k];                           // 같은 종목 중복 요청 방지
+  return inflight[k]=krFetch(code,days,k).finally(()=>{delete inflight[k]});
+}
+async function krFetch(code,days,k){
   const idx=/^(KOSPI|KOSDAQ|KPI200)$/.test(code);
   const all=[2,1,3,0];                       // 네이버 fchart → 네이버 API → siseJson → 야후
   const order=histSrc==null?all:[histSrc,...all.filter(i=>i!==histSrc)];
@@ -288,7 +302,7 @@ async function krHistory(code,days){
       if(rows.length<2){lastErr='경로'+i+' 데이터 형식 다름';continue}
       if(days>60&&rows.length<12)continue;
       rows.forEach(r=>{if(!r.o)r.o=r.c;if(!r.h)r.h=Math.max(r.o,r.c);if(!r.l)r.l=Math.min(r.o,r.c)});
-      rows.sort((a,b)=>a.t<b.t?-1:1);histSrc=i;histCache[k]={at:Date.now(),rows};return rows}catch(e){}
+      rows.sort((a,b)=>a.t<b.t?-1:1);histSrc=i;histCache[k]={at:Date.now(),rows};histSave(k,histCache[k]);return rows}catch(e){}
   }
   return null;
 }
@@ -303,7 +317,7 @@ function aggregate(rows,by){
   return out;
 }
 // 기간 → [가져올 일수, 묶음(D/W/M), 보여줄 봉 개수]
-const KR_SPAN={'1D':[10,'D',5],'5D':[10,'D',5],'1M':[45,'D',22],'3M':[110,'D',64],'12M':[380,'D',250],'60M':[1900,'W',262]};
+const KR_SPAN={'1D':[400,'D',5],'5D':[400,'D',5],'1M':[400,'D',22],'3M':[400,'D',64],'12M':[400,'D',250],'60M':[1900,'W',262]};
 
 // ── 캔버스 봉 차트 (TradingView 미니차트와 같은 모양) ──
 const charts=new Set();
@@ -399,11 +413,13 @@ function drawChart(ch){
     let px=8;for(const[s,c]of parts){g.fillStyle=c;g.fillText(s,px,14);px+=g.measureText(s).width}
   }
 }
-async function loadChart(ch,span){
+async function loadChart(ch,span,bg){
   const code=krCode(ch.sym);
   const[days,unit,count]=span;
-  const daily=await krHistory(code,days);
+  const daily=await krHistory(code,days,!!bg);
   if(!daily){return false}
+  const c=histCache[code+':'+days];
+  if(!bg&&c&&Date.now()-c.at>=600000)setTimeout(()=>loadChart(ch,span,true),300);   // 저장본으로 먼저 그리고 뒤에서 새로 받기
   let rows=unit==='D'?daily:aggregate(daily,unit);
   ch.unit=unit;ch.rows=rows.slice(-count);ch.draw();
   const kpEl=[...document.querySelectorAll('.kp')].find(e=>e.dataset.sym===ch.sym);
