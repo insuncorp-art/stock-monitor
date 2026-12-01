@@ -28,6 +28,7 @@ main{flex:1;min-height:0;overflow:auto;position:relative;display:grid;grid-templ
 .tile{position:relative;background:var(--panel);border:2px solid var(--line);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;user-select:none;transition:border-color .3s,box-shadow .3s}
 .tile.u{border-color:var(--up);box-shadow:0 0 10px rgba(240,68,82,.35),inset 0 0 8px rgba(240,68,82,.15)}
 .tile.d{border-color:var(--dn);box-shadow:0 0 10px rgba(49,130,246,.35),inset 0 0 8px rgba(49,130,246,.15)}
+.tile.f{border-color:#4a5260;box-shadow:none}
 .tile.lift{z-index:50;pointer-events:none;box-shadow:0 18px 40px rgba(0,0,0,.6);opacity:.92;transition:none}
 .tile.ghost-slot{outline:2px dashed var(--acc);outline-offset:-2px}
 body.dragging,body.dragging *{cursor:grabbing!important}
@@ -438,7 +439,7 @@ async function loadChart(ch,span,bg){
   const kpEl=[...document.querySelectorAll('.kp')].find(e=>e.dataset.sym===ch.sym);
   if(days<=400&&(!quoted[ch.sym]||kpEl&&kpEl.querySelector('.kmsg'))&&daily.length>1){       // 실시간 시세를 못 받으면 마지막 일봉으로 표시
     const l=daily[daily.length-1],p=daily[daily.length-2].c,pct=(l.c-p)/p*100;
-    chg[ch.sym]=pct;setQuote(ch.sym,l.c,Math.abs(l.c-p),pct,false);paint();
+    if(!naverHas[ch.sym]){chg[ch.sym]=pct;setQuote(ch.sym,l.c,Math.abs(l.c-p),pct,false);paint()}
   }
   return true;
 }
@@ -456,7 +457,7 @@ function num(v,s){
   const a=Math.abs(v),d=a>=1000?2:a>=1?2:a>=0.01?4:6;
   return v.toLocaleString('en-US',{minimumFractionDigits:Math.min(d,2),maximumFractionDigits:d});
 }
-const todayBar={};
+const todayBar={},naverHas={};
 function kstToday(){const d=new Date(Date.now()+9*3600e3);return d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,'0')+String(d.getUTCDate()).padStart(2,'0')}
 function applyToday(ch){            // 실시간 시세로 오늘 봉을 추가·갱신
   const b=todayBar[ch.sym];if(!b||!ch.rows||!ch.rows.length||!(b.c>0))return;
@@ -496,7 +497,7 @@ function krQuotes(){
         const pct=flat?0:(down?-1:1)*Math.abs(Number(d.cr));
         let nv=Number(d.nv),cv=Math.abs(Number(d.cv));
         if(a.name==='SERVICE_INDEX'&&nv>50000){nv/=100;cv/=100}     // 지수는 100배 값으로 옴
-        chg['KRX:'+d.cd]=pct;krOK=true;
+        chg['KRX:'+d.cd]=pct;naverHas['KRX:'+d.cd]=true;krOK=true;
         const sc=a.name==='SERVICE_INDEX'&&Number(d.nv)>50000?100:1;
         todayBar['KRX:'+d.cd]={o:Number(d.ov)/sc,h:Number(d.hv)/sc,l:Number(d.lv)/sc,c:nv,open:d.ms==='OPEN'};
         setQuote('KRX:'+d.cd,nv,cv,pct,d.ms==='CLOSE');
@@ -519,6 +520,7 @@ async function tvScan(list){
     const j=await r.json();
     for(const row of j.data||[]){
       const [close,pct,abs]=row.d;if(pct==null)continue;
+      if(isKR(row.s)&&naverHas[row.s])continue;          // 한국 종목은 네이버 값이 기준
       chg[row.s]=pct;
       if(!(isKR(row.s)&&krOK))setQuote(row.s,close,abs,pct,false);
     }
@@ -545,7 +547,7 @@ async function finnhub(list){
 function paint(){
   nodes.forEach((t,i)=>{
     const s=st.items[i].s,p=chg[s];
-    t.classList.toggle('u',p>0);t.classList.toggle('d',p<0);
+    t.classList.toggle('u',p>0);t.classList.toggle('d',p<0);t.classList.toggle('f',p===0||(p!=null&&Math.abs(p)<0.005));
   });
   const us=st.items.filter(x=>x.s&&!isKR(x.s)&&!x.s.startsWith('BINANCE:'));
   const miss=us.filter(x=>chg[x.s]==null).length;
