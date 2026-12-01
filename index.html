@@ -286,7 +286,20 @@ function histLoad(k){try{const v=JSON.parse(localStorage.getItem(HKEY+k));return
 function histSave(k,v){try{localStorage.setItem(HKEY+k,JSON.stringify(v))}catch(e){
   try{Object.keys(localStorage).filter(x=>x.startsWith(HKEY)).forEach(x=>localStorage.removeItem(x));localStorage.setItem(HKEY+k,JSON.stringify(v))}catch(_){}}}
 const inflight={};
+// GitHub에서 매일 미리 받아 둔 봉 데이터 (같은 사이트라 즉시 읽힘)
+const SITE_DATA=/^https?:$/.test(location.protocol)&&!PROXY;
+const siteData={};
+function siteRows(code,days){
+  if(!SITE_DATA)return Promise.resolve(null);
+  if(!siteData[code])siteData[code]=fetch('data/kr/'+code+'.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  return siteData[code].then(j=>{
+    if(!j)return null;const a=days>400?j.w:j.d;if(!a||a.length<2)return null;
+    return a.map(r=>({t:String(r[0]),o:+r[1],h:+r[2],l:+r[3],c:+r[4]}));
+  });
+}
 async function krHistory(code,days,fresh){
+  const site=await siteRows(code,days);
+  if(site){const k=code+':'+days;if(!histCache[k]||histCache[k].site!==site)histCache[k]={at:Date.now(),rows:site,site};return histCache[k].rows}
   const k=code+':'+days;
   let c=histCache[k]||(histCache[k]=histLoad(k));
   if(c&&(Date.now()-c.at<600000||!fresh))return c.rows;   // 10분 안이거나, 저장본이 있으면 먼저 그것으로
@@ -421,9 +434,9 @@ async function loadChart(ch,span,bg){
   const c=histCache[code+':'+days];
   if(!bg&&c&&Date.now()-c.at>=600000)setTimeout(()=>loadChart(ch,span,true),300);   // 저장본으로 먼저 그리고 뒤에서 새로 받기
   let rows=unit==='D'?daily:aggregate(daily,unit);
-  ch.unit=unit;ch.rows=rows.slice(-count);ch.draw();
+  ch.unit=unit;ch.max=count;ch.rows=rows.slice(-count).map(r=>({...r}));applyToday(ch);ch.draw();
   const kpEl=[...document.querySelectorAll('.kp')].find(e=>e.dataset.sym===ch.sym);
-  if((!quoted[ch.sym]||kpEl&&kpEl.querySelector('.kmsg'))&&daily.length>1){       // 실시간 시세를 못 받으면 마지막 일봉으로 표시
+  if(days<=400&&(!quoted[ch.sym]||kpEl&&kpEl.querySelector('.kmsg'))&&daily.length>1){       // 실시간 시세를 못 받으면 마지막 일봉으로 표시
     const l=daily[daily.length-1],p=daily[daily.length-2].c,pct=(l.c-p)/p*100;
     chg[ch.sym]=pct;setQuote(ch.sym,l.c,Math.abs(l.c-p),pct,false);paint();
   }
@@ -443,10 +456,24 @@ function num(v,s){
   const a=Math.abs(v),d=a>=1000?2:a>=1?2:a>=0.01?4:6;
   return v.toLocaleString('en-US',{minimumFractionDigits:Math.min(d,2),maximumFractionDigits:d});
 }
+const todayBar={};
+function kstToday(){const d=new Date(Date.now()+9*3600e3);return d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,'0')+String(d.getUTCDate()).padStart(2,'0')}
+function applyToday(ch){            // 실시간 시세로 오늘 봉을 추가·갱신
+  const b=todayBar[ch.sym];if(!b||!ch.rows||!ch.rows.length||!(b.c>0))return;
+  const rows=ch.rows,last=rows[rows.length-1],today=kstToday();
+  const dow=new Date(Date.now()+9*3600e3).getUTCDay();
+  const o=b.o>0?b.o:b.c,h=Math.max(b.h||0,o,b.c),l=Math.min(b.l>0?b.l:b.c,o,b.c);
+  if(ch.unit==='D'){
+    if(last.t===today){last.o=o;last.h=h;last.l=l;last.c=b.c}
+    else if(last.t<today&&dow>0&&dow<6&&!(Math.abs(o-last.o)<1e-9&&Math.abs(b.c-last.c)<1e-9)){rows.push({t:today,o,h,l,c:b.c});if(rows.length>ch.max)rows.shift()}
+    else return;
+  }else{last.c=b.c;last.h=Math.max(last.h,b.c);last.l=Math.min(last.l,b.c)}
+  ch.draw();
+}
 function setQuote(sym,price,diff,pct,closed){
   if(price==null||pct==null||isNaN(pct))return;
   pct=Number(pct);quoted[sym]=true;
-  if(isKR(sym))for(const ch of charts){if(ch.sym!==sym||!ch.rows||!ch.rows.length)continue;const l=ch.rows[ch.rows.length-1],p=Number(price);if(l.t.slice(0,8)===ymd(new Date())||ch.unit!=='D'){l.c=p;l.h=Math.max(l.h,p);l.l=Math.min(l.l,p);ch.draw()}}
+  if(isKR(sym))for(const ch of charts)if(ch.sym===sym)applyToday(ch);
   const cls=pct>0?'up':pct<0?'dn':'fl',sg=pct>0?'+':pct<0?'-':'',ar=pct>0?'▲':pct<0?'▼':'';
   document.querySelectorAll('.kp').forEach(el=>{
     if(el.dataset.sym!==sym)return;
@@ -470,6 +497,8 @@ function krQuotes(){
         let nv=Number(d.nv),cv=Math.abs(Number(d.cv));
         if(a.name==='SERVICE_INDEX'&&nv>50000){nv/=100;cv/=100}     // 지수는 100배 값으로 옴
         chg['KRX:'+d.cd]=pct;krOK=true;
+        const sc=a.name==='SERVICE_INDEX'&&Number(d.nv)>50000?100:1;
+        todayBar['KRX:'+d.cd]={o:Number(d.ov)/sc,h:Number(d.hv)/sc,l:Number(d.lv)/sc,c:nv,open:d.ms==='OPEN'};
         setQuote('KRX:'+d.cd,nv,cv,pct,d.ms==='CLOSE');
       }
       done();

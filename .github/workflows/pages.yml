@@ -1,0 +1,40 @@
+name: 사이트 배포 (한국 봉 데이터 포함)
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '20 7 * * 1-5'    # 평일 16:20 (한국시간) 장 마감 뒤
+    - cron: '0 23 * * 0-4'    # 평일 08:00 (한국시간) 장 시작 전
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 한국 봉 데이터 받기
+        run: python scripts/fetch_kr.py _site/data/kr
+      - name: 페이지 파일 복사
+        run: cp index.html README.md _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
