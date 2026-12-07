@@ -115,6 +115,7 @@ input.bad{border-color:#ff7b72}
   <button id="editBtn">종목 편집</button>
   <button id="sizeBtn" title="모든 상자를 같은 크기로">크기 초기화</button>
   <button id="resetBtn" title="기본 종목으로 되돌리기">초기화</button>
+  <button id="fsBtn" title="전체 화면 (F)">⛶ 전체 화면</button>
 </header>
 <main id="grid"></main>
 
@@ -823,6 +824,17 @@ $('editBtn').onclick=()=>openEdit();
 $('range').onchange=e=>{st.range=e.target.value;save();build()};
 $('ctype').onchange=e=>{st.ctype=e.target.value;save();build()};
 $('resetBtn').onclick=()=>{const b=$('resetBtn');if(b.dataset.c){st=fresh();save();build();delete b.dataset.c;b.textContent='초기화'}else{b.dataset.c=1;b.textContent='정말 초기화?';setTimeout(()=>{delete b.dataset.c;b.textContent='초기화'},3000)}};
+(()=>{const b=$('fsBtn'),de=document.documentElement,
+  req=de.requestFullscreen||de.webkitRequestFullscreen,
+  ext=document.exitFullscreen||document.webkitExitFullscreen,
+  cur=()=>document.fullscreenElement||document.webkitFullscreenElement;
+  if(!req){b.hidden=true;return}
+  const sync=()=>{const on=!!cur();b.textContent=on?'⛶ 전체 화면 끝':'⛶ 전체 화면';b.classList.toggle('on',on);b.title=on?'전체 화면 끝 (Esc 또는 F)':'전체 화면 (F)'};
+  const tog=()=>{const p=cur()?ext.call(document):req.call(de);if(p&&p.catch)p.catch(()=>{})};
+  b.onclick=tog;
+  document.addEventListener('fullscreenchange',sync);document.addEventListener('webkitfullscreenchange',sync);
+  document.addEventListener('keydown',e=>{if((e.key==='f'||e.key==='F')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.closest('input,textarea,select,dialog')){e.preventDefault();tog()}});
+})();
 
 const tick=()=>{const d=new Date();const f=tz=>d.toLocaleTimeString('ko-KR',{timeZone:tz,hour:'2-digit',minute:'2-digit',hour12:false});$('clock').textContent='서울 '+f('Asia/Seoul')+' · 뉴욕 '+f('America/New_York')};
 tick();setInterval(tick,30000);
