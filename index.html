@@ -15,7 +15,13 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans KR",system-ui,sans-serif;display:flex;flex-direction:column}
 header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
-h1{font-size:18px;margin:0 auto 0 0;font-weight:700}
+h1{font-size:18px;margin:0;font-weight:700}
+html,body,main{overscroll-behavior-x:none}      /* 좌우로 밀 때 브라우저 '뒤로 가기' 방지 */
+main{touch-action:pan-y}
+#pager{display:flex;gap:4px;margin-right:auto;margin-left:14px}
+#pager button{min-width:44px;font-weight:700;padding:6px 0}
+#pager button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+#pager button.drop{outline:2px solid #f0b429;outline-offset:1px}
 .by{margin-left:10px;font-size:12.5px;font-weight:700;color:#c9d1d9;letter-spacing:.02em;white-space:nowrap;text-decoration:none}
 .by:hover{color:#fff;text-decoration:underline}
 #clock,#qstat{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
@@ -82,6 +88,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 #editDlg{width:min(660px,96vw);max-height:92vh}
 #editDlg[open]{display:flex;flex-direction:column}
 .list{overflow:auto;padding:4px 16px 8px}
+.pgh{font-size:13px;font-weight:700;color:var(--acc);padding:12px 0 2px}
+.pgh:first-child{padding-top:4px}
 .er,.lh{display:grid;grid-template-columns:28px minmax(0,1.3fr) minmax(0,1fr) 36px;gap:8px;align-items:center}
 .er{padding:5px 0;border-bottom:1px solid var(--line)}
 .er .no{width:26px;height:26px;font-size:12px}
@@ -103,6 +111,7 @@ input.bad{border-color:#ff7b72}
 <body>
 <header>
   <h1>관심종목 모니터<a class="by" href="https://blog.naver.com/0114340460" target="_blank" rel="noopener" title="Prez-K 블로그로 이동">Made by Prez-K</a></h1>
+  <nav id="pager" aria-label="페이지"><button type="button" data-p="0" title="1페이지 (←)">1</button><button type="button" data-p="1" title="2페이지 (→)">2</button></nav>
   <span id="qstat" title="등락 테두리 색 데이터 상태"></span>
   <span id="clock"></span>
   <select id="ctype" aria-label="차트 모양">
@@ -191,16 +200,21 @@ function resolve(name,sym){
 const KEY='stockMonitor.v1';
 const DEFAULTS=[['NASDAQ:NVDA','엔비디아'],['NASDAQ:AAPL','애플'],['NASDAQ:MSFT','마이크로소프트'],['NASDAQ:TSLA','테슬라'],['NASDAQ:AMZN','아마존'],['NASDAQ:GOOGL','알파벳'],['NASDAQ:META','메타'],['NASDAQ:AVGO','브로드컴'],['KRX:005930','삼성전자'],['KRX:000660','SK하이닉스'],['FX_IDC:USDKRW','원/달러 환율'],['BINANCE:BTCUSDT','비트코인']];
 const blank=()=>({s:'',n:'',w:1,h:1});
-const fresh=()=>({items:DEFAULTS.map(([s,n])=>({s,n,w:1,h:1})),range:'1M',ctype:'candlesticks',fh:''});
-function load(){
-  try{const v=JSON.parse(localStorage.getItem(KEY));
-    if(v&&Array.isArray(v.items)&&v.items.length===12){
-      v.items=v.items.map(x=>x&&x.s?{s:x.s,n:x.n||'',w:x.w||1,h:x.h||1}:blank());
-      v.range=v.range||'1M';v.ctype=v.ctype||'candlesticks';v.fh=v.fh||'';return v}}catch(e){}
-  return fresh();
+const PAGES=2,PER=12;
+const fresh=()=>({pages:[DEFAULTS.map(([s,n])=>({s,n,w:1,h:1})),Array.from({length:PER},blank)],page:0,range:'1M',ctype:'candlesticks',fh:''});
+const cleanItem=x=>x&&x.s?{s:x.s,n:x.n||'',w:x.w||1,h:x.h||1}:{...blank(),w:x&&x.w||1,h:x&&x.h||1};
+function normalize(v){            // 예전(12칸) 설정도 그대로 1페이지로 옮김
+  if(!v)return null;
+  let pages=Array.isArray(v.pages)?v.pages:Array.isArray(v.items)?[v.items]:null;
+  if(!pages)return null;
+  pages=Array.from({length:PAGES},(_,p)=>Array.from({length:PER},(_,i)=>cleanItem(pages[p]&&pages[p][i])));
+  return{pages,page:Math.min(PAGES-1,Math.max(0,v.page|0)),range:v.range||'1M',ctype:v.ctype||'candlesticks',fh:v.fh||''};
 }
+function load(){try{const v=normalize(JSON.parse(localStorage.getItem(KEY)));if(v)return v}catch(e){}return fresh()}
 let st=load();
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+Object.defineProperty(st,'items',{get(){return st.pages[st.page]},configurable:true});   // 지금 보이는 페이지의 12칸
+function setState(v){st=v;Object.defineProperty(st,'items',{get(){return st.pages[st.page]},configurable:true})}
+const save=()=>{try{const{pages,page,range,ctype,fh}=st;localStorage.setItem(KEY,JSON.stringify({pages,page,range,ctype,fh}))}catch(e){}};
 const $=id=>document.getElementById(id);
 const grid=$('grid');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -615,12 +629,13 @@ function layout(){
   nodes.forEach((t,i)=>{
     const it=st.items[i];
     t.style.order=i;t.style.gridColumn='span '+Math.min(it.w,c);t.style.gridRow='span '+it.h;
-    t.querySelector('.no').textContent=i+1;
+    t.querySelector('.no').textContent=st.page*PER+i+1;
   });
 }
 function build(){
   nodes=st.items.map(makeTile);
   grid.replaceChildren(...nodes);layout();
+  document.querySelectorAll('#pager button').forEach((b,p)=>{b.classList.toggle('on',p===st.page);b.setAttribute('aria-pressed',p===st.page)});
   $('range').value=st.range;$('ctype').value=st.ctype;
   paint();refresh();
 }
@@ -687,7 +702,11 @@ grid.addEventListener('pointermove',e=>{
   }
   follow(e);
   const now=performance.now();if(now-op.last<120)return;
-  const over=document.elementFromPoint(e.clientX,e.clientY)?.closest('.tile');
+  const hitEl=document.elementFromPoint(e.clientX,e.clientY);
+  const pb=hitEl&&hitEl.closest('#pager button');
+  document.querySelectorAll('#pager button').forEach(b=>b.classList.toggle('drop',b===pb&&+b.dataset.p!==st.page));
+  op.toPage=pb&&+pb.dataset.p!==st.page?+pb.dataset.p:null;
+  const over=hitEl&&hitEl.closest('.tile');
   if(!over||over===op.t)return;
   const from=nodes.indexOf(op.t),to=nodes.indexOf(over);
   if(from<0||to<0)return;
@@ -705,6 +724,14 @@ function endOp(){
   if(o.k==='size'){o.t.classList.remove('sizing');save();justMoved=true;setTimeout(()=>{justMoved=false},60);return}
   if(!o.on)return;
   document.body.classList.remove('dragging');
+  document.querySelectorAll('#pager button.drop').forEach(b=>b.classList.remove('drop'));
+  if(o.toPage!=null){                       // 다른 페이지의 첫 빈 칸(없으면 마지막 칸)과 맞바꿈
+    const from=nodes.indexOf(o.t),dest=st.pages[o.toPage];
+    let j=dest.findIndex(x=>!x.s);if(j<0)j=PER-1;
+    const moving=st.items[from];st.items[from]=dest[j];dest[j]=moving;
+    justMoved=true;setTimeout(()=>{justMoved=false},60);
+    st.page=o.toPage;save();build();return;
+  }
   o.t.classList.remove('lift');
   o.t.style.transition='transform .18s ease';o.t.style.transform='';
   setTimeout(()=>{o.t.style.transition=''},200);
@@ -727,8 +754,9 @@ function tvUrl(sym){
 }
 function openTV(sym){
   if(!sym)return;
-  const w=window.open(tvUrl(sym),'_blank','noopener');
-  if(!w){const a=document.createElement('a');a.href=tvUrl(sym);a.target='_blank';a.rel='noopener';document.body.append(a);a.click();a.remove()}
+  const w=window.open(tvUrl(sym),'_blank');        // 'noopener'를 주면 항상 null이 돌아와 탭이 2개 열렸음
+  if(w){try{w.opener=null}catch(_){}}
+  else{const a=document.createElement('a');a.href=tvUrl(sym);a.target='_blank';a.rel='noopener';document.body.append(a);a.click();a.remove()}
 }
 // ── 차트 창 (지금은 사용 안 함) ──
 function openChart(i){
@@ -762,7 +790,8 @@ $('chartDlg').addEventListener('close',()=>{$('chartBox').innerHTML=''});
 
 // ── 종목 편집 ──
 function openEdit(focusKey){
-  $('eList').innerHTML=st.items.map((it,i)=>'<div class="er"><span class="no">'+(i+1)+'</span><input class="nm" placeholder="이름·티커·코드 검색" value="'+esc(it.s?(it.n||SYM2NAME[it.s]||''):'')+'" aria-label="'+(i+1)+'번 종목 이름"><input class="sym" placeholder="자동 / 직접 입력" value="'+esc(it.s)+'" aria-label="'+(i+1)+'번 심볼"><button type="button" class="x" title="비우기" aria-label="'+(i+1)+'번 비우기">✕</button></div>').join('');
+  const all=st.pages.flat();
+  $('eList').innerHTML=all.map((it,i)=>(i%PER===0?'<div class="pgh">'+(i/PER+1)+'페이지</div>':'')+'<div class="er"><span class="no">'+(i+1)+'</span><input class="nm" placeholder="이름·티커·코드 검색" value="'+esc(it.s?(it.n||SYM2NAME[it.s]||''):'')+'" aria-label="'+(i+1)+'번 종목 이름"><input class="sym" placeholder="자동 / 직접 입력" value="'+esc(it.s)+'" aria-label="'+(i+1)+'번 심볼"><button type="button" class="x" title="비우기" aria-label="'+(i+1)+'번 비우기">✕</button></div>').join('');
   $('eList').querySelectorAll('.er').forEach(r=>{
     const nm=r.querySelector('.nm'),sy=r.querySelector('.sym');
     nm.addEventListener('input',()=>{const s=resolve(nm.value,'');sy.value=s||'';nm.classList.toggle('bad',s===null&&!search(nm.value,1).length);sy.placeholder=s===null?'목록에서 고르세요':'자동 / 직접 입력';showSug(nm,sy)});
@@ -804,26 +833,43 @@ $('editDlg').addEventListener('cancel',e=>{if(sug.style.display==='block'){e.pre
 $('editDlg').addEventListener('close',hideSug);
 $('eSave').onclick=()=>{
   const rows=[...$('eList').querySelectorAll('.er')];let bad=false;
+  const flat=st.pages.flat();
   const items=rows.map((r,i)=>{
     const nm=r.querySelector('.nm'),sy=r.querySelector('.sym');
     const s=resolve(nm.value,sy.value);
-    if(s===null){const c=search(nm.value,1)[0];if(c){sy.value=c.sym;nm.value=c.name;return{s:c.sym,n:c.name,w:st.items[i].w,h:st.items[i].h}}nm.classList.add('bad');bad=true;return null}
-    const old=st.items[i];
+    const old=flat[i];
+    if(s===null){const c=search(nm.value,1)[0];if(c){sy.value=c.sym;nm.value=c.name;return{s:c.sym,n:c.name,w:old.w,h:old.h}}nm.classList.add('bad');bad=true;return null}
     return s?{s,n:nm.value.trim(),w:old.w,h:old.h}:{...blank(),w:old.w,h:old.h};
   });
   if(bad){const f=$('eList').querySelector('.bad');f&&f.focus();return}
-  st.items=items;st.fh=$('fhKey').value.trim();
+  st.pages=Array.from({length:PAGES},(_,p)=>items.slice(p*PER,p*PER+PER));st.fh=$('fhKey').value.trim();
   for(const k in chg)delete chg[k];
   save();$('editDlg').close();build();
 };
-$('cfgCopy').onclick=async()=>{const b=$('cfgCopy');try{await navigator.clipboard.writeText(JSON.stringify(st));b.textContent='복사됨 ✓'}catch(e){$('cfgPaste').value=JSON.stringify(st);$('cfgPaste').select();b.textContent='Ctrl+C로 복사'}setTimeout(()=>{b.textContent='설정 복사'},2500)};
-$('cfgPaste').addEventListener('input',e=>{try{const v=JSON.parse(e.target.value);if(Array.isArray(v.items)&&v.items.length===12){localStorage.setItem(KEY,JSON.stringify(v));st=load();$('editDlg').close();build()}}catch(_){}});
+const cfgText=()=>{const{pages,page,range,ctype,fh}=st;return JSON.stringify({pages,page,range,ctype,fh})};
+$('cfgCopy').onclick=async()=>{const b=$('cfgCopy');try{await navigator.clipboard.writeText(cfgText());b.textContent='복사됨 ✓'}catch(e){$('cfgPaste').value=cfgText();$('cfgPaste').select();b.textContent='Ctrl+C로 복사'}setTimeout(()=>{b.textContent='설정 복사'},2500)};
+$('cfgPaste').addEventListener('input',e=>{try{const v=normalize(JSON.parse(e.target.value));if(v){setState(v);save();$('editDlg').close();build()}}catch(_){}});
 $('eCancel').onclick=$('eClose').onclick=()=>$('editDlg').close();
 $('editBtn').onclick=()=>openEdit();
 
+// ── 페이지 이동: 버튼, ← → 키, 탭에서는 좌우로 밀기 ──
+function goPage(p){p=Math.max(0,Math.min(PAGES-1,p));if(p===st.page)return;st.page=p;save();build()}
+document.querySelectorAll('#pager button').forEach(b=>b.onclick=()=>goPage(+b.dataset.p));
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input,textarea,select,dialog'))return;
+  if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();goPage(st.page+1)}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();goPage(st.page-1)}
+  else if(/^[12]$/.test(e.key)){goPage(+e.key-1)}
+});
+let sw=null;
+grid.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('.th,.rz'))return;sw={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()}},{passive:true});
+grid.addEventListener('touchend',e=>{
+  if(!sw)return;const t=e.changedTouches[0],dx=t.clientX-sw.x,dy=t.clientY-sw.y,dt=Date.now()-sw.t;sw=null;
+  if(Math.abs(dx)>80&&Math.abs(dx)>Math.abs(dy)*1.5&&dt<600){justMoved=true;setTimeout(()=>{justMoved=false},80);goPage(st.page+(dx<0?1:-1))}
+},{passive:true});
 $('range').onchange=e=>{st.range=e.target.value;save();build()};
 $('ctype').onchange=e=>{st.ctype=e.target.value;save();build()};
-$('resetBtn').onclick=()=>{const b=$('resetBtn');if(b.dataset.c){st=fresh();save();build();delete b.dataset.c;b.textContent='초기화'}else{b.dataset.c=1;b.textContent='정말 초기화?';setTimeout(()=>{delete b.dataset.c;b.textContent='초기화'},3000)}};
+$('resetBtn').onclick=()=>{const b=$('resetBtn');if(b.dataset.c){setState(fresh());save();build();delete b.dataset.c;b.textContent='초기화'}else{b.dataset.c=1;b.textContent='정말 초기화?';setTimeout(()=>{delete b.dataset.c;b.textContent='초기화'},3000)}};
 (()=>{const b=$('fsBtn'),de=document.documentElement,
   req=de.requestFullscreen||de.webkitRequestFullscreen,
   ext=document.exitFullscreen||document.webkitExitFullscreen,
