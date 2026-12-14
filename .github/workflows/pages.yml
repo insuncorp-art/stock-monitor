@@ -30,6 +30,8 @@ jobs:
           python-version: '3.12'
       - name: 한국 봉 데이터 받기
         run: python scripts/fetch_kr.py _site/data/kr
+      - name: 코인 목록 받기
+        run: python scripts/fetch_coins.py _site/data/coins.json
       - name: 페이지 파일 복사
         run: cp index.html README.md _site/
       - uses: actions/configure-pages@v5

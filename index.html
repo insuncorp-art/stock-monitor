@@ -163,7 +163,20 @@ for(const[n,s]of Object.entries(OTHER)){const e=ENTRIES.find(x=>x.sym===s);ENTRI
  ['S&P500','FOREXCOM:SPXUSD'],['S&P 500','FOREXCOM:SPXUSD'],['다우존스','FOREXCOM:DJI'],['Dow Jones','FOREXCOM:DJI'],['필라델피아 반도체지수','NASDAQ:SOX']]
  .forEach(([n,s],i)=>ENTRIES.push({name:n,sym:s,tk:s.split(':')[1],rank:-10+i*0.01}));
 for(const[n,c]of Object.entries(KR))if(!ENTRIES.some(x=>x.sym==='KRX:'+c))ENTRIES.push({name:n,sym:'KRX:'+c,tk:c,rank:30});
-ENTRIES.forEach(e=>{e.key=norm(e.name);e.tkey=norm(e.tk)});
+// 코인: 기본 목록(파일로 열어도 검색됨) + 사이트에서 받은 전체 목록(바이낸스·업비트)
+const COIN_BASE=[['비트코인','BTC','Bitcoin'],['이더리움','ETH','Ethereum'],['리플','XRP','XRP'],['솔라나','SOL','Solana'],['도지코인','DOGE','Dogecoin'],['에이다','ADA','Cardano'],['트론','TRX','TRON'],['체인링크','LINK','Chainlink'],['아발란체','AVAX','Avalanche'],['스텔라루멘','XLM','Stellar'],['수이','SUI','Sui'],['헤데라','HBAR','Hedera'],['비트코인캐시','BCH','Bitcoin Cash'],['폴카닷','DOT','Polkadot'],['라이트코인','LTC','Litecoin'],['시바이누','SHIB','Shiba Inu'],['니어프로토콜','NEAR','NEAR Protocol'],['앱토스','APT','Aptos'],['유니스왑','UNI','Uniswap'],['이더리움클래식','ETC','Ethereum Classic'],['페페','PEPE','Pepe'],['아비트럼','ARB','Arbitrum'],['옵티미즘','OP','Optimism'],['인젝티브','INJ','Injective'],['세이','SEI','Sei'],['샌드박스','SAND','The Sandbox'],['디센트럴랜드','MANA','Decentraland'],['칠리즈','CHZ','Chiliz'],['봉크','BONK','Bonk'],['온도파이낸스','ONDO','Ondo'],['렌더토큰','RENDER','Render'],['파일코인','FIL','Filecoin'],['코스모스','ATOM','Cosmos'],['테더','USDT','Tether']];
+const coinIdx={};
+function addCoin(name,sym,en,rank){
+  const tk=sym.replace(/^(BINANCE|UPBIT):/,'').replace(/(USDT|KRW)$/,'')||sym;
+  const k=sym+'|'+name;if(coinIdx[k])return;coinIdx[k]=1;
+  ENTRIES.push({name,sym,tk,rank,alias:en&&en!==name?en:'',key:norm(name),tkey:norm(tk)});
+  if(en&&en!==name)ENTRIES.push({name:en,sym,tk,rank:rank+0.1,alias:name,key:norm(en),tkey:norm(tk)});
+}
+COIN_BASE.forEach(([n,b,en],i)=>{if(b!=='USDT')addCoin(n,'BINANCE:'+b+'USDT',en,i*1.5)});
+ENTRIES.forEach(e=>{e.key=e.key||norm(e.name);e.tkey=e.tkey||norm(e.tk)});
+if(/^https?:$/.test(location.protocol))fetch('data/coins.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).then(list=>{
+  list.forEach(([n,s,en],i)=>{addCoin(n,s,en,i*1.5);if(!SYM2NAME[s])SYM2NAME[s]=n});
+}).catch(()=>{});
 const SYM2NAME={};
 for(const e of ENTRIES)if(/[가-힣]/.test(e.name)&&!SYM2NAME[e.sym])SYM2NAME[e.sym]=e.name;
 for(const e of ENTRIES)if(!SYM2NAME[e.sym])SYM2NAME[e.sym]=e.name;
@@ -469,8 +482,10 @@ function krFallbackImg(host){
 const fmt=n=>Number(n).toLocaleString('ko-KR');
 const quoted={};      // 심볼 → 가격 표시 성공 여부
 function unitOf(s){return isKRIdx(s)?'':isKR(s)?'원':/^(NASDAQ|NYSE|AMEX):/.test(s)?'USD':s.endsWith('KRW')?'원':s.endsWith('USDT')?'USDT':''}
-function num(v,s){
-  v=Number(v);if(isKRIdx(s))return v.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});if(isKR(s)||unitOf(s)==='원'&&Math.abs(v)>=100)return v.toLocaleString('ko-KR',{maximumFractionDigits:isKR(s)?0:2});
+function num(v,s,ref){
+  v=Number(v);
+  if(ref!=null&&s.startsWith('UPBIT:')&&Math.abs(Number(ref))>=100)return Math.round(v).toLocaleString('ko-KR');   // 원화 코인: 가격이 100원 이상이면 등락도 정수
+  if(isKRIdx(s))return v.toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});if(isKR(s)||unitOf(s)==='원'&&Math.abs(v)>=100)return v.toLocaleString('ko-KR',{maximumFractionDigits:isKR(s)?0:2});
   const a=Math.abs(v),d=a>=1000?2:a>=1?2:a>=0.01?4:6;
   return v.toLocaleString('en-US',{minimumFractionDigits:Math.min(d,2),maximumFractionDigits:d});
 }
@@ -495,7 +510,7 @@ function setQuote(sym,price,diff,pct,closed){
   const cls=pct>0?'up':pct<0?'dn':'fl',sg=pct>0?'+':pct<0?'-':'',ar=pct>0?'▲':pct<0?'▼':'';
   document.querySelectorAll('.kp').forEach(el=>{
     if(el.dataset.sym!==sym)return;
-    el.innerHTML='<b class="'+cls+'">'+num(price,sym)+'</b><small>'+unitOf(sym)+'</small><span class="'+cls+'">'+(diff==null?'':ar+num(Math.abs(diff),sym)+' ')+'('+sg+Math.abs(pct).toFixed(2)+'%)</span>'+(closed?'<small>장마감</small>':'');
+    el.innerHTML='<b class="'+cls+'">'+num(price,sym)+'</b><small>'+unitOf(sym)+'</small><span class="'+cls+'">'+(diff==null?'':ar+num(Math.abs(diff),sym,price)+' ')+'('+sg+Math.abs(pct).toFixed(2)+'%)</span>'+(closed?'<small>장마감</small>':'');
   });
 }
 let krCb=0,krOK=false;
@@ -566,15 +581,25 @@ function paint(){
     const s=st.items[i].s,p=chg[s];
     t.classList.toggle('u',p>0);t.classList.toggle('d',p<0);t.classList.toggle('f',p===0||(p!=null&&Math.abs(p)<0.005));
   });
-  const us=st.items.filter(x=>x.s&&!isKR(x.s)&&!x.s.startsWith('BINANCE:'));
+  const us=st.items.filter(x=>x.s&&/^(NASDAQ|NYSE|AMEX):/.test(x.s));
   const miss=us.filter(x=>chg[x.s]==null).length;
   $('qstat').textContent=!us.length||!miss?'':miss===us.length?'● 미국 종목 등락색 연결 안 됨':'● 일부 종목 등락색 없음';
+}
+async function upbit(list){       // 업비트: 전일 종가(한국시간 0시) 대비 = 당일 등락
+  if(!list.length)return;
+  try{
+    const mk=list.map(s=>'KRW-'+s.slice(6,-3));
+    const r=await fetch('https://api.upbit.com/v1/ticker?markets='+mk.join(','));
+    for(const d of await r.json()){const sym='UPBIT:'+d.market.slice(4)+'KRW',pct=Number(d.signed_change_rate)*100;
+      chg[sym]=pct;setQuote(sym,d.trade_price,Math.abs(d.signed_change_price),pct,false)}
+  }catch(e){}
 }
 async function refresh(){
   const all=[...new Set(st.items.map(x=>x.s).filter(Boolean))];
   const bin=all.filter(s=>s.startsWith('BINANCE:'));
+  const upb=all.filter(s=>/^UPBIT:\w+KRW$/.test(s));
   const rest=all.filter(s=>!s.startsWith('BINANCE:'));
-  await Promise.all([krQuotes(),tvScan(rest),binance(bin)]);
+  await Promise.all([krQuotes(),tvScan(rest),binance(bin),upbit(upb)]);
   const us=rest.filter(s=>!isKR(s)&&chg[s]==null&&/^(NASDAQ|NYSE|AMEX):/.test(s));
   await finnhub(us);
   document.querySelectorAll('.kp').forEach(el=>{
