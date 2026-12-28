@@ -33,7 +33,7 @@ jobs:
       - name: 코인 목록 받기
         run: python scripts/fetch_coins.py _site/data/coins.json
       - name: 페이지 파일 복사
-        run: cp index.html README.md _site/
+        run: cp -r index.html README.md manifest.webmanifest sw.js icons _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
