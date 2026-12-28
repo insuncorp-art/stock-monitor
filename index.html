@@ -18,11 +18,28 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans KR",system-ui,sans-serif;display:flex;flex-direction:column}
-header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+header{display:flex;flex-wrap:nowrap;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+header>*{flex:none}
+header .sp{flex:1 1 0;min-width:4px}
+header .ico{width:38px;padding:0;font-size:17px;line-height:1}
+.mw{position:relative}
+#menu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:190px;display:flex;flex-direction:column;gap:2px;padding:6px;background:#1b222c;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+#menu[hidden]{display:none}
+#menu button{border:0;background:transparent;text-align:left;width:100%;border-radius:7px}
+#menu button:hover:not(:disabled){background:rgba(47,129,247,.18)}
+#menu button:disabled{opacity:.4;cursor:default}
+#menu button.warn{color:#ff7b72}
+#menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+#pager .pn{color:var(--mute);font-size:13px;padding:0 4px;align-self:center}
+#pager .add{min-width:36px;color:var(--mute)}
+@media(max-width:1180px){#clock{display:none}}
+@media(max-width:1000px){header{gap:6px;padding:8px 10px}.by{margin-left:8px;font-size:11.5px}#qstat .t{display:none}
+  button,select{padding:6px 9px}#pager button{min-width:38px}}
+@media(max-width:700px){h1{font-size:16px}#ctype{display:none}.by{display:none}}
 h1{font-size:18px;margin:0;font-weight:700}
 html,body,main{overscroll-behavior-x:none}      /* 좌우로 밀 때 브라우저 '뒤로 가기' 방지 */
 main{touch-action:pan-y}
-#pager{display:flex;gap:4px;margin-right:auto;margin-left:14px}
+#pager{display:flex;gap:4px;margin-left:10px}
 #pager button{min-width:44px;font-weight:700;padding:6px 0}
 #pager button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 #pager button.drop{outline:2px solid #f0b429;outline-offset:1px}
@@ -115,7 +132,8 @@ input.bad{border-color:#ff7b72}
 <body>
 <header>
   <h1>관심종목 모니터<a class="by" href="https://blog.naver.com/0114340460" target="_blank" rel="noopener" title="Prez-K 블로그로 이동">Made by Prez-K</a></h1>
-  <nav id="pager" aria-label="페이지"><button type="button" data-p="0" title="1페이지 (←)">1</button><button type="button" data-p="1" title="2페이지 (→)">2</button></nav>
+  <nav id="pager" aria-label="페이지"></nav>
+  <span class="sp"></span>
   <span id="qstat" title="등락 테두리 색 데이터 상태"></span>
   <span id="clock"></span>
   <select id="ctype" aria-label="차트 모양">
@@ -126,10 +144,18 @@ input.bad{border-color:#ff7b72}
     <option value="12M">1년</option><option value="60M">5년</option>
   </select>
   <button id="editBtn">종목 편집</button>
-  <button id="sizeBtn" title="모든 상자를 같은 크기로">크기 초기화</button>
-  <button id="resetBtn" title="기본 종목으로 되돌리기">초기화</button>
-  <button id="fsBtn" title="전체 화면 (F)">⛶ 전체 화면</button>
-  <button id="installBtn" class="on" hidden title="이 기기에 앱으로 설치">⬇ 앱 설치</button>
+  <button id="fsBtn" class="ico" title="전체 화면 (F)" aria-label="전체 화면">⛶</button>
+  <div class="mw">
+    <button id="moreBtn" class="ico" title="메뉴" aria-label="메뉴" aria-haspopup="true" aria-expanded="false">⋯</button>
+    <div id="menu" role="menu" hidden>
+      <button type="button" id="addPageBtn" role="menuitem">＋ 페이지 추가</button>
+      <button type="button" id="delPageBtn" role="menuitem">－ 이 페이지 삭제</button>
+      <hr>
+      <button type="button" id="sizeBtn" role="menuitem" title="이 페이지 상자를 모두 같은 크기로">크기 초기화</button>
+      <button type="button" id="resetBtn" role="menuitem" title="모든 페이지를 기본 종목으로">전체 초기화</button>
+      <button type="button" id="installBtn" role="menuitem" hidden>⬇ 앱으로 설치</button>
+    </div>
+  </div>
 </header>
 <main id="grid"></main>
 
@@ -218,15 +244,17 @@ function resolve(name,sym){
 const KEY='stockMonitor.v1';
 const DEFAULTS=[['NASDAQ:NVDA','엔비디아'],['NASDAQ:AAPL','애플'],['NASDAQ:MSFT','마이크로소프트'],['NASDAQ:TSLA','테슬라'],['NASDAQ:AMZN','아마존'],['NASDAQ:GOOGL','알파벳'],['NASDAQ:META','메타'],['NASDAQ:AVGO','브로드컴'],['KRX:005930','삼성전자'],['KRX:000660','SK하이닉스'],['FX_IDC:USDKRW','원/달러 환율'],['BINANCE:BTCUSDT','비트코인']];
 const blank=()=>({s:'',n:'',w:1,h:1});
-const PAGES=2,PER=12;
-const fresh=()=>({pages:[DEFAULTS.map(([s,n])=>({s,n,w:1,h:1})),Array.from({length:PER},blank)],page:0,range:'1M',ctype:'candlesticks',fh:''});
+const PER=12,MAXP=10;
+const blankPage=()=>Array.from({length:PER},blank);
+const fresh=()=>({pages:[DEFAULTS.map(([s,n])=>({s,n,w:1,h:1}))],page:0,range:'1M',ctype:'candlesticks',fh:''});
 const cleanItem=x=>x&&x.s?{s:x.s,n:x.n||'',w:x.w||1,h:x.h||1}:{...blank(),w:x&&x.w||1,h:x&&x.h||1};
 function normalize(v){            // 예전(12칸) 설정도 그대로 1페이지로 옮김
   if(!v)return null;
   let pages=Array.isArray(v.pages)?v.pages:Array.isArray(v.items)?[v.items]:null;
   if(!pages)return null;
-  pages=Array.from({length:PAGES},(_,p)=>Array.from({length:PER},(_,i)=>cleanItem(pages[p]&&pages[p][i])));
-  return{pages,page:Math.min(PAGES-1,Math.max(0,v.page|0)),range:v.range||'1M',ctype:v.ctype||'candlesticks',fh:v.fh||''};
+  const n=Math.max(1,Math.min(MAXP,pages.length));
+  pages=Array.from({length:n},(_,p)=>Array.from({length:PER},(_,i)=>cleanItem(pages[p]&&pages[p][i])));
+  return{pages,page:Math.min(n-1,Math.max(0,v.page|0)),range:v.range||'1M',ctype:v.ctype||'candlesticks',fh:v.fh||''};
 }
 function load(){try{const v=normalize(JSON.parse(localStorage.getItem(KEY)));if(v)return v}catch(e){}return fresh()}
 let st=load();
@@ -588,7 +616,8 @@ function paint(){
   });
   const us=st.items.filter(x=>x.s&&/^(NASDAQ|NYSE|AMEX):/.test(x.s));
   const miss=us.filter(x=>chg[x.s]==null).length;
-  $('qstat').textContent=!us.length||!miss?'':miss===us.length?'● 미국 종목 등락색 연결 안 됨':'● 일부 종목 등락색 없음';
+  const qm=!us.length||!miss?'':miss===us.length?'미국 종목 등락색 연결 안 됨':'일부 종목 등락색 없음';
+  $('qstat').innerHTML=qm?'● <span class="t">'+qm+'</span>':'';$('qstat').title=qm||'등락 테두리 색 데이터 상태';
 }
 async function upbit(list){       // 업비트: 전일 종가(한국시간 0시) 대비 = 당일 등락
   if(!list.length)return;
@@ -665,7 +694,7 @@ function layout(){
 function build(){
   nodes=st.items.map(makeTile);
   grid.replaceChildren(...nodes);layout();
-  document.querySelectorAll('#pager button').forEach((b,p)=>{b.classList.toggle('on',p===st.page);b.setAttribute('aria-pressed',p===st.page)});
+  renderPager();
   $('range').value=st.range;$('ctype').value=st.ctype;
   paint();refresh();
 }
@@ -733,7 +762,7 @@ grid.addEventListener('pointermove',e=>{
   follow(e);
   const now=performance.now();if(now-op.last<120)return;
   const hitEl=document.elementFromPoint(e.clientX,e.clientY);
-  const pb=hitEl&&hitEl.closest('#pager button');
+  const pb=hitEl&&hitEl.closest('#pager button[data-p]');
   document.querySelectorAll('#pager button').forEach(b=>b.classList.toggle('drop',b===pb&&+b.dataset.p!==st.page));
   op.toPage=pb&&+pb.dataset.p!==st.page?+pb.dataset.p:null;
   const over=hitEl&&hitEl.closest('.tile');
@@ -775,7 +804,7 @@ grid.addEventListener('dblclick',e=>{
   const it=st.items[nodes.indexOf(e.target.closest('.tile'))];
   animate(()=>{it.w=1;it.h=1;layout()});save();
 });
-$('sizeBtn').onclick=()=>{animate(()=>{st.items.forEach(it=>{it.w=1;it.h=1});layout()});save()};
+$('sizeBtn').onclick=()=>{animate(()=>{st.items.forEach(it=>{it.w=1;it.h=1});layout()});save();closeMenu()};
 
 // ── TradingView 새 탭으로 열기 (로그인된 내 TradingView 사용) ──
 function tvUrl(sym){
@@ -872,7 +901,7 @@ $('eSave').onclick=()=>{
     return s?{s,n:nm.value.trim(),w:old.w,h:old.h}:{...blank(),w:old.w,h:old.h};
   });
   if(bad){const f=$('eList').querySelector('.bad');f&&f.focus();return}
-  st.pages=Array.from({length:PAGES},(_,p)=>items.slice(p*PER,p*PER+PER));st.fh=$('fhKey').value.trim();
+  st.pages=Array.from({length:st.pages.length},(_,p)=>items.slice(p*PER,p*PER+PER));st.fh=$('fhKey').value.trim();
   for(const k in chg)delete chg[k];
   save();$('editDlg').close();build();
 };
@@ -883,13 +912,36 @@ $('eCancel').onclick=$('eClose').onclick=()=>$('editDlg').close();
 $('editBtn').onclick=()=>openEdit();
 
 // ── 페이지 이동: 버튼, ← → 키, 탭에서는 좌우로 밀기 ──
-function goPage(p){p=Math.max(0,Math.min(PAGES-1,p));if(p===st.page)return;st.page=p;save();build()}
-document.querySelectorAll('#pager button').forEach(b=>b.onclick=()=>goPage(+b.dataset.p));
+function goPage(p){p=Math.max(0,Math.min(st.pages.length-1,p));if(p===st.page)return;st.page=p;save();build()}
+// 페이지 버튼: 6쪽까지는 번호 버튼, 그보다 많으면 ‹ 3/8 › 형태 (한 줄 유지)
+function renderPager(){
+  const n=st.pages.length,cur=st.page,pg=$('pager');let html='';
+  if(n<=6)for(let p=0;p<n;p++)html+='<button type="button" data-p="'+p+'" class="'+(p===cur?'on':'')+'" aria-pressed="'+(p===cur)+'" title="'+(p+1)+'페이지">'+(p+1)+'</button>';
+  else html='<button type="button" data-nav="-1" title="이전 페이지 (←)"'+(cur?'':' disabled')+'>‹</button><span class="pn">'+(cur+1)+' / '+n+'</span><button type="button" data-nav="1" title="다음 페이지 (→)"'+(cur<n-1?'':' disabled')+'>›</button>';
+  if(n<MAXP)html+='<button type="button" class="add" data-add="1" title="페이지 추가">＋</button>';
+  pg.innerHTML=html;
+  $('delPageBtn').disabled=n<=1;$('addPageBtn').disabled=n>=MAXP;
+}
+$('pager').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.p)goPage(+b.dataset.p);else if(b.dataset.nav)goPage(st.page+ +b.dataset.nav);else if(b.dataset.add)addPage()});
+function addPage(){if(st.pages.length>=MAXP)return;st.pages.push(blankPage());st.page=st.pages.length-1;save();build();closeMenu()}
+// ── ⋯ 메뉴 ──
+function closeMenu(){$('menu').hidden=true;$('moreBtn').setAttribute('aria-expanded','false');const d=$('delPageBtn');delete d.dataset.c;d.classList.remove('warn');d.textContent='－ 이 페이지 삭제';const r=$('resetBtn');delete r.dataset.c;r.classList.remove('warn');r.textContent='전체 초기화'}
+$('moreBtn').onclick=e=>{e.stopPropagation();const m=$('menu');if(m.hidden){m.hidden=false;$('moreBtn').setAttribute('aria-expanded','true')}else closeMenu()};
+document.addEventListener('click',e=>{if(!$('menu').hidden&&!e.target.closest('.mw'))closeMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('menu').hidden)closeMenu()});
+$('addPageBtn').onclick=addPage;
+$('delPageBtn').onclick=()=>{
+  const d=$('delPageBtn');if(st.pages.length<=1)return;
+  const has=st.items.some(x=>x.s);
+  if(has&&!d.dataset.c){d.dataset.c=1;d.classList.add('warn');d.textContent='종목이 있습니다 · 한 번 더 누르면 삭제';return}
+  st.pages.splice(st.page,1);st.page=Math.min(st.page,st.pages.length-1);save();closeMenu();build();
+};
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input,textarea,select,dialog'))return;
   if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();goPage(st.page+1)}
   else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();goPage(st.page-1)}
-  else if(/^[12]$/.test(e.key)){goPage(+e.key-1)}
+  else if(/^[1-9]$/.test(e.key)){goPage(+e.key-1)}
 });
 let sw=null;
 grid.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('.th,.rz'))return;sw={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()}},{passive:true});
@@ -899,13 +951,13 @@ grid.addEventListener('touchend',e=>{
 },{passive:true});
 $('range').onchange=e=>{st.range=e.target.value;save();build()};
 $('ctype').onchange=e=>{st.ctype=e.target.value;save();build()};
-$('resetBtn').onclick=()=>{const b=$('resetBtn');if(b.dataset.c){setState(fresh());save();build();delete b.dataset.c;b.textContent='초기화'}else{b.dataset.c=1;b.textContent='정말 초기화?';setTimeout(()=>{delete b.dataset.c;b.textContent='초기화'},3000)}};
+$('resetBtn').onclick=()=>{const b=$('resetBtn');if(b.dataset.c){setState(fresh());save();closeMenu();build()}else{b.dataset.c=1;b.classList.add('warn');b.textContent='모든 페이지 지움 · 한 번 더 누르기'}};
 (()=>{const b=$('fsBtn'),de=document.documentElement,
   req=de.requestFullscreen||de.webkitRequestFullscreen,
   ext=document.exitFullscreen||document.webkitExitFullscreen,
   cur=()=>document.fullscreenElement||document.webkitFullscreenElement;
   if(!req){b.hidden=true;return}
-  const sync=()=>{const on=!!cur();b.textContent=on?'⛶ 전체 화면 끝':'⛶ 전체 화면';b.classList.toggle('on',on);b.title=on?'전체 화면 끝 (Esc 또는 F)':'전체 화면 (F)'};
+  const sync=()=>{const on=!!cur();b.textContent='⛶';b.classList.toggle('on',on);b.title=on?'전체 화면 끝 (Esc 또는 F)':'전체 화면 (F)'};
   const tog=()=>{const p=cur()?ext.call(document):req.call(de);if(p&&p.catch)p.catch(()=>{})};
   b.onclick=tog;
   document.addEventListener('fullscreenchange',sync);document.addEventListener('webkitfullscreenchange',sync);
@@ -917,7 +969,7 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
 (()=>{let deferred=null;const b=$('installBtn');
   const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(!standalone())b.hidden=false});
-  b.onclick=async()=>{if(!deferred)return;deferred.prompt();try{await deferred.userChoice}catch(_){}deferred=null;b.hidden=true};
+  b.onclick=async()=>{if(!deferred)return;closeMenu();deferred.prompt();try{await deferred.userChoice}catch(_){}deferred=null;b.hidden=true};
   window.addEventListener('appinstalled',()=>{b.hidden=true;deferred=null});
 })();
 const tick=()=>{const d=new Date();const f=tz=>d.toLocaleTimeString('ko-KR',{timeZone:tz,hour:'2-digit',minute:'2-digit',hour12:false});$('clock').textContent='서울 '+f('Asia/Seoul')+' · 뉴욕 '+f('America/New_York')};
